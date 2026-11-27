@@ -184,3 +184,73 @@ def test_shouldFailBeforeSearchingWhenAPuzzleHasNoCandidate(tmp_path):
     with pytest.raises(SystemExit, match="p2"):
         main(["--puzzles", str(puzzles), "--out", str(out), str(tmp_path / "a.csv")])
     assert not out.exists()
+
+
+def _record_search_orders(monkeypatch):
+    calls = []
+    real = crossover_module.search_orders
+
+    def spy(puzzle, plan, cost, tries, seed):
+        calls.append((tries, seed))
+        return real(puzzle, plan, cost, tries, seed)
+
+    monkeypatch.setattr(crossover_module, "search_orders", spy)
+    return calls
+
+
+def test_shouldSearchOtherOrdersWhenSeedDiffers(monkeypatch):
+    """A fresh seed explores emission orders a previous run with another seed never saw."""
+    calls = _record_search_orders(monkeypatch)
+    crossover(PUZZLE, [WASTEFUL, CHEAP], seed=0)
+    first = list(calls)
+    calls.clear()
+    crossover(PUZZLE, [WASTEFUL, CHEAP], seed=1)
+    assert first and calls
+    assert {s for _, s in first}.isdisjoint({s for _, s in calls})
+
+
+def test_shouldKeepTodaysOrderSeedsWhenSeedIsOmitted(monkeypatch):
+    calls = _record_search_orders(monkeypatch)
+    crossover(PUZZLE, [WASTEFUL, CHEAP])
+    assert calls
+    assert {s for _, s in calls} <= set(range(crossover_module.REFINED))
+
+
+def test_shouldTryRequestedNumberOfOrdersWhenOrderTriesGiven(monkeypatch):
+    calls = _record_search_orders(monkeypatch)
+    crossover(PUZZLE, [WASTEFUL, CHEAP], order_tries=7)
+    assert calls
+    assert {t for t, _ in calls} == {7}
+
+
+def test_shouldRefineOnlyRequestedPlansWhenRefinedGiven(monkeypatch):
+    calls = _record_search_orders(monkeypatch)
+    crossover(PUZZLE, [WASTEFUL, CHEAP], bases=1, refined=1)
+    assert len(calls) == 1
+
+
+def test_shouldPassSearchSettingsToCrossoverWhenGivenOnTheCommandLine(
+    tmp_path, monkeypatch
+):
+    puzzles = tmp_path / "puzzles.csv"
+    _write_puzzles(puzzles, [P1_ROW])
+    write_submission(tmp_path / "a.csv", {"p1": CHEAP})
+    seen = {}
+
+    def fake(puzzle, candidates, **settings):
+        seen.update(settings)
+        return candidates[0]
+
+    monkeypatch.setattr(crossover_module, "crossover", fake)
+    main(
+        ["--puzzles", str(puzzles), "--out", str(tmp_path / "out.csv")]
+        + ["--bases", "9", "--refined", "3", "--refine-budget", "21"]
+        + ["--order-tries", "5", "--seed", "4", str(tmp_path / "a.csv")]
+    )
+    assert seen == {
+        "bases": 9,
+        "refined": 3,
+        "refine_budget": 21,
+        "order_tries": 5,
+        "seed": 4,
+    }

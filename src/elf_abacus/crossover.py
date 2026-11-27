@@ -32,6 +32,7 @@ BASES = 6  # starting candidates merged, shortest first
 REFINED = 2  # best merged plans refined by compiled length
 REFINE_BUDGET = 10  # compiled-length evaluations per refined plan
 ORDER_TRIES = 40  # perturbed emission orders compiled per refined plan
+SEED_STRIDE = 1000  # order-search seeds of one --seed value never meet those of another
 UNFIT = 10**9  # cost of a plan that does not fit the register file
 
 
@@ -286,8 +287,25 @@ def search_orders(
     return best
 
 
-def crossover(puzzle: Puzzle, candidates: Iterable[Program]) -> Program:
-    """Shortest verified program built from the candidates' derivations; never longer than the best input."""
+def crossover(
+    puzzle: Puzzle,
+    candidates: Iterable[Program],
+    *,
+    bases: int | None = None,
+    refined: int | None = None,
+    refine_budget: int | None = None,
+    order_tries: int | None = None,
+    seed: int = 0,
+) -> Program:
+    """Shortest verified program built from the candidates' derivations; never longer than the best input.
+
+    Omitted search settings take the module defaults. `seed` salts the emission-order search: the
+    default 0 repeats the orders every earlier run saw, a fresh value explores new ones.
+    """
+    bases = BASES if bases is None else bases
+    refined = REFINED if refined is None else refined
+    refine_budget = REFINE_BUDGET if refine_budget is None else refine_budget
+    order_tries = ORDER_TRIES if order_tries is None else order_tries
     valid: list[Program] = []
     for program in candidates:
         try:
@@ -320,14 +338,16 @@ def crossover(puzzle: Puzzle, candidates: Iterable[Program]) -> Program:
         return program_length(_compile(puzzle, plan))
 
     plans: list[dict[int, Derivation]] = []
-    for base in sorted(valid, key=len)[:BASES]:
+    for base in sorted(valid, key=len)[:bases]:
         plan = merge_plan(puzzle, base, pool)
         if plan is not None and plan not in plans:
             plans.append(plan)
     scored = sorted((plan_length(plan), i) for i, plan in enumerate(plans))
-    for _, i in scored[:REFINED]:
-        plan = refine_by_cost(puzzle, plans[i], pool, plan_length, REFINE_BUDGET)
-        merged = search_orders(puzzle, plan, program_length, ORDER_TRIES, seed=i)
+    for _, i in scored[:refined]:
+        plan = refine_by_cost(puzzle, plans[i], pool, plan_length, refine_budget)
+        merged = search_orders(
+            puzzle, plan, program_length, order_tries, seed=i + SEED_STRIDE * seed
+        )
         compiled = rematerialized(merged)
         if compiled is None:
             continue
@@ -345,9 +365,9 @@ def crossover(puzzle: Puzzle, candidates: Iterable[Program]) -> Program:
     return best
 
 
-def _cross_one(job: tuple[Puzzle, list[Program]]) -> Program:
-    puzzle, candidates = job
-    return crossover(puzzle, candidates)
+def _cross_one(job: tuple[Puzzle, list[Program], dict[str, int]]) -> Program:
+    puzzle, candidates, settings = job
+    return crossover(puzzle, candidates, **settings)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -356,15 +376,32 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--puzzles", type=Path, default=Path("data/puzzles.csv"))
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--bases", type=int, default=BASES)
+    parser.add_argument("--refined", type=int, default=REFINED)
+    parser.add_argument("--refine-budget", type=int, default=REFINE_BUDGET)
+    parser.add_argument("--order-tries", type=int, default=ORDER_TRIES)
+    parser.add_argument(
+        "--seed", type=int, default=0, help="fresh value = new emission orders"
+    )
     parser.add_argument("submissions", type=Path, nargs="+")
     args = parser.parse_args(argv)
     puzzles = load_puzzles(args.puzzles)
     files = [load_submission(p) for p in args.submissions]
-    jobs = [(p, [f[p.id] for f in files if p.id in f]) for p in puzzles]
-    if uncovered := [p.id for p, candidates in jobs if not candidates]:
+    settings = {
+        "bases": args.bases,
+        "refined": args.refined,
+        "refine_budget": args.refine_budget,
+        "order_tries": args.order_tries,
+        "seed": args.seed,
+    }
+    jobs = [(p, [f[p.id] for f in files if p.id in f], settings) for p in puzzles]
+    if uncovered := [p.id for p, candidates, _ in jobs if not candidates]:
         raise SystemExit(f"no candidate program in any file for {uncovered[:5]}")
-    with multiprocessing.Pool(args.workers) as pool:
-        results = pool.map(_cross_one, jobs, chunksize=1)
+    if args.workers > 1:
+        with multiprocessing.Pool(args.workers) as pool:
+            results = pool.map(_cross_one, jobs, chunksize=1)
+    else:
+        results = [_cross_one(job) for job in jobs]
     merged = {p.id: program for p, program in zip(puzzles, results, strict=True)}
     write_submission(args.out, merged)
     print(f"crossover of {len(files)} files: {score_submission(puzzles, merged)}")
