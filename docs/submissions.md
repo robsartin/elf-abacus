@@ -14,6 +14,8 @@ Kaggle is the authority for the scores; the local scorer matched it exactly ever
    (add `--polish` to also re-run the slow peephole pass over every winner).
 3. Cross the files over (ADR 0020): `python -m elf_abacus.crossover --puzzles data/puzzles.csv
    --workers 24 --out submissions/cross.csv submissions/*.csv`. Give it every file, not just the best.
+   To squeeze the same pool again, add a seed not used before (`--seed N`, optionally
+   `--order-tries 160`) and keep the best of the outputs (ADR 0022); a repeated seed repeats old work.
 4. Run the DAG rebuild pass (ADR 0021; about 58 CPU-minutes over the whole set):
    `python -m elf_abacus.dagopt --puzzles data/puzzles.csv --workers 10 --out submissions/best-d.csv <file>`
 5. Run the window superoptimiser last (ADRs 0018, 0019):
