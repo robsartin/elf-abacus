@@ -48,6 +48,8 @@ Kaggle is the authority for the scores; the local scorer matched it exactly ever
 | 2026-11-27 | 176,594 | DAG rebuild pass (176,601; it saved 158 on the previous best), then window 6 |
 | 2026-11-28 | 176,359 | crossover with fresh seeds 5 and 6 at `--order-tries 160` (176,417 and 176,427), best-of with the old best |
 | 2026-11-28 | 176,348 | window 6 on that (submitted; Kaggle score not yet read back) |
+| 2026-11-29 | 176,307 | crossover with fresh seeds 7 and 8 (176,328 and 176,319), best-of with the old best |
+| 2026-11-29 | 176,305 | window 6 on that (Kaggle-confirmed) |
 
 Each whole-set run alone scored 181,800 to 182,750, so the gain comes from taking the best of several
 runs per puzzle, and it shrinks with each new run (about 1,700, 800, 600, then 400 points). Later
@@ -75,3 +77,5 @@ the superoptimiser had already run.
 Round thirteen (2026-11-28): crossover is seeded, so a fresh `--seed` explores new emission orders (ADR 0022).
 Two whole-set fresh seeds cost about 2.3x default CPU each and saved about 235 together. Feeding crossover
 its own output back adds nothing over independent seeds, and larger `BASES`/`REFINED`/`REFINE_BUDGET` are within noise.
+
+Seeds 7 and 8 saved only 43 together (seeds 5 and 6 saved about 235), so fresh crossover seeds are now in steep diminishing returns.
